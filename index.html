@@ -322,12 +322,16 @@ async function write(fn){
   catch (err) {
     var st = err && err.status;
     S.error = (st===401||st===403) ? 'Změnu se nepodařilo uložit. Zkontrolujte PIN (odkaz Jméno nahoře, změnit).'
-      : st===400 ? 'Server změnu odmítl. Zkontrolujte, že konec akce není před jejím začátkem.'
+      : st===400 ? 'Server změnu odmítl. Zkontrolujte termíny a to, že akce je osazená dřív, než se označí jako sejmutá.'
       : 'Uložení se nepodařilo. Zkuste to prosím znovu.';
     return false;
   } finally { S.busy = false; render(); }
 }
 function mark(id, type, on){
+  var ev = S.events.filter(function(x){ return x.id===id; })[0];
+  if (!ev){ S.error = 'Tuto akci mezitím někdo smazal.'; render(); return Promise.resolve(false); }
+  if (type==='sejmout' && on && !ev.osazeno){ S.error = 'Akci nejde označit jako sejmutou, protože zatím není označena jako osazená.'; render(); return Promise.resolve(false); }
+  if (type==='osadit' && !on && ev.sejmuto){ S.error = 'Osazení nejde vrátit zpět, protože akce je už označena jako sejmutá.'; render(); return Promise.resolve(false); }
   var field = type==='osadit' ? 'osazeno' : 'sejmuto';
   var val = {}; val[field] = on ? {datum:today(), kdo:S.name||null} : null;
   return write(function(){ return api.update(id,val); });
@@ -350,8 +354,10 @@ function relLabel(iso){
 function taskCard(t){
   var e = t.e, t0 = today(), over = !t.done && t.date < t0, ins = t.type==='osadit';
   var late = over ? diffDays(t0, t.date) : 0;
+  var needInstall = !ins && !t.done && !e.osazeno;
+  var lockedInstall = ins && !!t.done && !!e.sejmuto;
   var ctl = h('button',{type:'button',class:'btn '+(t.done?'ghost small':'primary'),
-    disabled: (!S.canWrite || S.busy) ? true : null,
+    disabled: (!S.canWrite || S.busy || needInstall || lockedInstall) ? true : null,
     text: t.done ? 'Vrátit zpět' : (ins ? 'Označit jako osazeno' : 'Označit jako sejmuto'),
     onclick:function(){ mark(e.id, t.type, !t.done); }});
   var who = t.done ? (ins?'Osazeno ':'Sejmuto ')+short(t.done.datum||t.date)+(t.done.kdo?' · '+nameOf(t.done.kdo):'') : '';
@@ -367,7 +373,8 @@ function taskCard(t){
     dioList(e),
     (e.znacky && e.znacky.length) ? h('div',{class:'signs'}, e.znacky.map(function(z){ return plate(z); })) : null,
     e.poznamka ? h('div',{class:'note',text:e.poznamka}) : null,
-    (!ins && !t.done && !e.osazeno) ? h('div',{class:'warn',text:'Značení zatím není označeno jako osazené.'}) : null,
+    needInstall ? h('div',{class:'warn',text:'Nejdřív musí být značení osazené. Až se označí osazení, půjde ho sejmout.'}) : null,
+    lockedInstall ? h('div',{class:'meta',text:'Osazení nejde vrátit zpět, protože akce je už sejmutá.'}) : null,
     h('div',{class:'foot'}, ctl, who ? h('span',{class:'who',text:who}) : null));
 }
 function renderTasks(){

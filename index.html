@@ -270,6 +270,8 @@ function dioList(e){
   }));
 }
 var nameOf = function(id){ return id ? String(id) : ''; };
+// Upravit nebo smazat akci smí jen ten, kdo ji vytvořil (u starých akcí bez autora kdokoli).
+function isMine(e){ return !e.vytvoril || norm(e.vytvoril)===norm(S.name); }
 
 function goTab(t){
   S.tab = t; S.confirmDel = null;
@@ -499,6 +501,7 @@ function startNew(){
 }
 function startEdit(id){
   var e = S.events.filter(function(x){ return x.id===id; })[0]; if (!e) return;
+  if (!isMine(e)){ S.error = 'Tuto akci může upravit jen '+nameOf(e.vytvoril)+'. Označit osazení nebo sejmutí ale může kdokoli.'; render(); return; }
   S.editing = id; S.error = '';
   S.draft = {nazev:e.nazev||'',lokalita:e.lokalita||'',zakazka:e.zakazka||'',zahajeni:e.zahajeni||'',ukonceni:e.ukonceni||'',
     predstih:num(e.predstih,1),dobeh:num(e.dobeh,0),
@@ -581,6 +584,10 @@ function updPreview(){
 async function save(){
   var d = S.draft, err = $('#form-error');
   var fail = function(m){ err.textContent = m; err.hidden = false; err.scrollIntoView({block:'nearest'}); };
+  if (S.editing!=='new'){
+    var cur = S.events.filter(function(x){ return x.id===S.editing; })[0];
+    if (cur && !isMine(cur)) return fail('Tuto akci může upravit jen '+nameOf(cur.vytvoril)+'.');
+  }
   var nazev = d.nazev.trim();
   if (!nazev) return fail('Doplňte název akce.');
   if (!validIso(d.zahajeni) || !validIso(d.ukonceni)) return fail('Zadejte začátek i konec akce.');
@@ -666,7 +673,7 @@ function eventCard(e){
     zn.length ? h('div',{class:'signs'}, zn.slice(0,4).map(function(z){ return plate(z); }),
       zn.length>4 ? h('span',{class:'meta',text:'+ '+(zn.length-4)+' dalších'}) : null) : null,
     e.vytvoril ? h('div',{class:'meta',text:'Zadal: '+nameOf(e.vytvoril)}) : null,
-    h('div',{class:'foot'}, S.canWrite ? (confirming
+    h('div',{class:'foot'}, (S.canWrite && isMine(e)) ? (confirming
       ? [h('span',{class:'who',text:'Smazat tuto akci?'}),
          h('button',{type:'button',class:'btn small danger',disabled:S.busy?true:null,text:'Ano, smazat',onclick:function(){
            S.confirmDel = null;
@@ -675,7 +682,7 @@ function eventCard(e){
          }}),
          h('button',{type:'button',class:'btn small ghost',text:'Ne',onclick:function(){ S.confirmDel = null; render(); }})]
       : [h('button',{type:'button',class:'btn small',text:'Upravit',onclick:function(){ startEdit(e.id); }}),
-         h('button',{type:'button',class:'btn small ghost',text:'Smazat',onclick:function(){ S.confirmDel = e.id; render(); }})]) : null));
+         h('button',{type:'button',class:'btn small ghost',text:'Smazat',onclick:function(){ S.confirmDel = e.id; render(); }})]) : (S.canWrite ? h('span',{class:'who',text:'Upravit nebo smazat může jen '+nameOf(e.vytvoril)+'.'}) : null)));
 }
 function norm(x){ return String(x==null?'':x).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
 function haystack(e){

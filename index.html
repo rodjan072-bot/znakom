@@ -146,6 +146,9 @@ textarea{min-height:76px;resize:vertical}
 .sync{display:flex;justify-content:flex-end;align-items:center;gap:6px;font:500 13px var(--font-text);color:var(--ink-2);margin-top:2px}
 .sync i{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
 .sync.off i{background:var(--remove)}
+.searchbar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-bottom:16px}
+.searchbar input{flex:1 1 280px;max-width:520px}
+.searchbar .meta{min-width:0}
 .gwrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .gantt{min-width:880px}
 .grow{display:grid;grid-template-columns:190px minmax(0,1fr);border-bottom:1px solid var(--line-2)}
@@ -240,7 +243,7 @@ var S = {
   events:[], loaded:false, loadErr:'', db:null, user:null, myId:null, canWrite:true,
   tab:'ukoly', statusF:'open', typeF:'all', weekOffset:0,
   editing:null, draft:null, confirmDel:null, busy:false, error:'', names:{}, slow:false,
-  assets:null, live:false, lastSync:'', baseline:'', conflict:'', uploading:false,
+  q:'', assets:null, live:false, lastSync:'', baseline:'', conflict:'', uploading:false,
   ready:false, checking:false, name:'', pin:'', gateErr:''
 };
 var ID_RE = /^[0-9a-f]{32}$/;
@@ -667,6 +670,34 @@ function eventCard(e){
       : [h('button',{type:'button',class:'btn small',text:'Upravit',onclick:function(){ startEdit(e.id); }}),
          h('button',{type:'button',class:'btn small ghost',text:'Smazat',onclick:function(){ S.confirmDel = e.id; render(); }})]) : null));
 }
+function norm(x){ return String(x==null?'':x).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
+function haystack(e){
+  var parts = [e.nazev,e.lokalita,e.zakazka,e.poznamka,e.vytvoril,stav(e),e.zahajeni,e.ukonceni];
+  if (validIso(e.zahajeni)) parts.push(short(e.zahajeni)+' '+parse(e.zahajeni).getFullYear());
+  if (validIso(e.ukonceni)) parts.push(short(e.ukonceni)+' '+parse(e.ukonceni).getFullYear());
+  (e.znacky||[]).forEach(function(z){ parts.push(z.kod, z.popis); });
+  cleanDio(e.dio).forEach(function(f){ parts.push(f.jmeno); });
+  return norm(parts.join(' '));
+}
+function akceView(){
+  var tokens = norm(S.q).split(/\s+/).filter(Boolean);
+  var list = S.events.slice().sort(function(a,b){
+    return (a.sejmuto?1:0)-(b.sejmuto?1:0) || String(a.zahajeni||'').localeCompare(String(b.zahajeni||'')) || cmpStr(a.nazev,b.nazev);
+  });
+  if (!tokens.length) return {info:'', nodes:[h('div',{class:'cards'}, list.map(eventCard))]};
+  var shown = list.filter(function(e){ var hs = haystack(e); return tokens.every(function(t){ return hs.indexOf(t)>=0; }); });
+  var info = 'Nalezeno '+shown.length+' z '+list.length;
+  if (!shown.length) return {info:info, nodes:[h('div',{class:'empty'}, h('b',{text:'Nic nenalezeno'}),
+    'Zkuste jiné slovo, třeba část názvu, ulici, číslo zakázky nebo kód značky.',
+    h('div',null, h('button',{type:'button',class:'btn ghost',text:'Zrušit hledání',onclick:function(){ S.q=''; render(); var i=$('#akce-q'); if (i) i.focus(); }})))]};
+  return {info:info, nodes:[h('div',{class:'cards'}, shown.map(eventCard))]};
+}
+function updAkceList(){
+  var box = $('#akce-list'), info = $('#akce-count'); if (!box) return;
+  var v = akceView();
+  box.replaceChildren.apply(box, v.nodes);
+  if (info) info.textContent = v.info;
+}
 function renderAkce(){
   if (S.editing && S.draft) return renderForm();
   var root = h('div');
@@ -677,10 +708,13 @@ function renderAkce(){
       'Zadejte termín začátku a konce a přiložte PDF s DIO. Realizace uvidí, co a kdy osadit.'));
     return root;
   }
-  var list = S.events.slice().sort(function(a,b){
-    return (a.sejmuto?1:0)-(b.sejmuto?1:0) || String(a.zahajeni||'').localeCompare(String(b.zahajeni||'')) || cmpStr(a.nazev,b.nazev);
-  });
-  root.append(h('div',{class:'cards'}, list.map(eventCard)));
+  var v = akceView();
+  root.append(h('div',{class:'searchbar'},
+    h('input',{id:'akce-q',type:'search',value:S.q,autocomplete:'off','aria-label':'Hledat akci',
+      placeholder:'Hledat podle názvu, lokality, zakázky, značky nebo poznámky',
+      oninput:function(ev){ S.q = ev.target.value; updAkceList(); }}),
+    h('span',{class:'meta',id:'akce-count',role:'status',text:v.info})));
+  root.append(h('div',{id:'akce-list'}, v.nodes));
   return root;
 }
 
@@ -689,12 +723,14 @@ function render(){
   var app = $('#app'); if (!app) return;
   if (!S.ready){ app.replaceChildren(renderGate()); return; }
   var y = window.scrollY;
+  var ae = document.activeElement;
+  var keep = (ae && ae.id && app.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) ? {id:ae.id, a:ae.selectionStart, b:ae.selectionEnd} : null;
   var body;
   if (S.tab==='akce' && S.editing && S.draft) body = renderAkce();
   else if (!S.loaded) body = h('div',{class:'empty'}, h('b',{text:'Načítám akce…'}), S.slow ? 'Spojení se sdílenými daty trvá déle než obvykle.' : '');
   else body = S.tab==='harmonogram' ? renderGantt() : (S.tab==='akce' ? renderAkce() : renderTasks());
   var names = {ukoly:'Úkoly',harmonogram:'Harmonogram',akce:'Akce'};
-  app.replaceChildren(
+  app.replaceChildren.apply(app, [
     h('header',{class:'top'},
       h('div',null, h('h1',{text:'Plán osazení'}), h('div',{class:'sub',text:'Přechodné dopravní značení'})),
       h('div',{class:'today'}, 'Dnes '+long(today()), syncEl(),
@@ -705,22 +741,28 @@ function render(){
     S.loadErr ? h('div',{class:'banner err',role:'alert'}, h('span',{text:S.loadErr})) : null,
     S.error ? h('div',{class:'banner err',role:'alert'}, h('span',{text:S.error}), h('button',{type:'button',text:'Zavřít',onclick:function(){ S.error=''; render(); }})) : null,
     (!S.canWrite && S.loaded) ? h('div',{class:'banner'}, h('span',{text:'Máte přístup jen pro čtení. Změny tu nejde ukládat.'})) : null,
-    body);
+    body].filter(Boolean));
   window.scrollTo(0,y);
+  if (keep){ var el = document.getElementById(keep.id); if (el){ el.focus(); try { if (keep.a!=null) el.setSelectionRange(keep.a, keep.b); } catch(e){} } }
 }
 
 /* ---------- napojení na Supabase ---------- */
 var CFG = window.APP_CONFIG || {};
-var REST = (CFG.SUPABASE_URL || '') + '/rest/v1';
+var BASE = String(CFG.SUPABASE_URL || '').trim().replace(/\/+$/,'').replace(/\/rest\/v1$/,'');
+if (BASE && !/^https?:\/\//.test(BASE)) BASE = 'https://' + BASE;
+var REST = BASE + '/rest/v1';
 function headers(extra){
-  var key = CFG.SUPABASE_KEY || '';
+  var key = String(CFG.SUPABASE_KEY || '').trim();
   var h0 = {apikey:key, 'x-pin':S.pin||''};
   if (key.indexOf('eyJ')===0) h0.Authorization = 'Bearer '+key;
   return Object.assign(h0, extra||{});
 }
 async function req(method, path, body){
   var r = await fetch(REST+path, {method:method, headers:headers({'Content-Type':'application/json'}), body: body!==undefined ? JSON.stringify(body) : undefined});
-  if (!r.ok){ var e = new Error('http '+r.status); e.status = r.status; throw e; }
+  if (!r.ok){
+    var msg = ''; try { var j = await r.json(); msg = j.message || j.hint || j.error || ''; } catch(x){}
+    var e = new Error(msg || ('http '+r.status)); e.status = r.status; e.detail = msg; throw e;
+  }
   var t = await r.text();
   return t ? JSON.parse(t) : null;
 }
@@ -730,7 +772,7 @@ var api = {
   update: function(id,d){ return req('PATCH','/akce?id=eq.'+encodeURIComponent(id),d); },
   remove: function(id){ return req('DELETE','/akce?id=eq.'+encodeURIComponent(id)); }
 };
-function fileUrl(id){ return (CFG.SUPABASE_URL||'')+'/storage/v1/object/public/dio/'+id+'.pdf'; }
+function fileUrl(id){ return BASE+'/storage/v1/object/public/dio/'+id+'.pdf'; }
 function newId(){
   var a = new Uint8Array(16); crypto.getRandomValues(a);
   return Array.prototype.map.call(a, function(b){ return ('0'+b.toString(16)).slice(-2); }).join('');
@@ -739,13 +781,13 @@ function makeAssets(){
   return {
     upload: async function(file){
       var id = newId();
-      var r = await fetch((CFG.SUPABASE_URL||'')+'/storage/v1/object/dio/'+id+'.pdf',
+      var r = await fetch(BASE+'/storage/v1/object/dio/'+id+'.pdf',
         {method:'POST', headers:headers({'Content-Type':'application/pdf','x-upsert':'false'}), body:file});
       if (!r.ok){ var e = new Error('upload '+r.status); e.code = r.status===413 ? 'too_large' : (r.status===429 ? 'rate_limited' : 'upload'); throw e; }
       return {id:id, sizeBytes:file.size};
     },
     delete: async function(id){
-      await fetch((CFG.SUPABASE_URL||'')+'/storage/v1/object/dio/'+id+'.pdf', {method:'DELETE', headers:headers()});
+      await fetch(BASE+'/storage/v1/object/dio/'+id+'.pdf', {method:'DELETE', headers:headers()});
     }
   };
 }
@@ -768,7 +810,14 @@ async function enter(name, pin){
   S.name = name; S.pin = pin; S.gateErr = ''; S.checking = true; render();
   var ok = false;
   try { ok = await req('POST','/rpc/check_pin',{}); }
-  catch(e){ S.checking = false; S.gateErr = 'Nepodařilo se spojit se serverem.'; render(); return; }
+  catch(e){
+    S.checking = false; var st = e && e.status;
+    S.gateErr = !st ? 'Nepodařilo se spojit se serverem. Zkontrolujte v config.js adresu projektu (začíná https:// a končí .supabase.co) a připojení k internetu.'
+      : st===404 ? 'Server nezná funkci check_pin (chyba 404). Spusťte v Supabase znovu celý soubor schema.sql a počkejte minutu.'
+      : (st===401||st===403) ? 'Server odmítl klíč (chyba '+st+'). Do config.js patří veřejný klíč anon nebo publishable, ne secret.'
+      : 'Server vrátil chybu '+st+(e.detail ? ': '+e.detail : '')+'.';
+    render(); return;
+  }
   S.checking = false;
   if (ok!==true){ S.gateErr = 'PIN nesouhlasí.'; render(); return; }
   try { localStorage.setItem('plan-osazeni', JSON.stringify({name:name,pin:pin})); } catch(e){}

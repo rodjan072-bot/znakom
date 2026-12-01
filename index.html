@@ -149,6 +149,15 @@ textarea{min-height:76px;resize:vertical}
 .searchbar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-bottom:16px}
 .searchbar input{flex:1 1 280px;max-width:520px}
 .searchbar .meta{min-width:0}
+.view{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px;display:grid;gap:14px;max-width:780px}
+.view h2{margin:0;font:600 28px/1.1 var(--font-head);overflow-wrap:anywhere}
+.kv{display:grid;grid-template-columns:minmax(110px,max-content) minmax(0,1fr);gap:10px 18px;margin:0}
+.kv dt{font:600 13px var(--font-head);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-2);padding-top:3px}
+.kv dd{margin:0;overflow-wrap:anywhere;min-width:0}
+.kv .ok{color:var(--ok);font-weight:600}
+.kv .wait{color:var(--ink-2)}
+.pv-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+@media (max-width:560px){.kv{grid-template-columns:minmax(0,1fr);gap:2px}.kv dd{margin-bottom:10px}}
 .gwrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .gantt{min-width:880px}
 .grow{display:grid;grid-template-columns:190px minmax(0,1fr);border-bottom:1px solid var(--line-2)}
@@ -278,7 +287,7 @@ function isMine(e){ return !e.vytvoril || norm(e.vytvoril)===norm(S.name); }
 function canMark(){ return S.role==='realizace'; }
 
 function goTab(t){
-  S.tab = t; S.confirmDel = null; S.error = '';
+  S.tab = t; S.confirmDel = null; S.error = ''; S.preview = null;
   if (location.hash !== '#'+t) location.hash = t;
   render();
 }
@@ -480,7 +489,7 @@ function renderGantt(){
     var e = x.e, pre = num(e.predstih,1), post = num(e.dobeh,0);
     g.append(h('div',{class:'grow'},
       h('div',{class:'glabel'},
-        h('button',{type:'button',class:'nm',text:e.nazev||'Bez názvu',title:'Upravit akci',onclick:function(){ startEdit(e.id); }}),
+        h('button',{type:'button',class:'nm',text:e.nazev||'Bez názvu',title:'Otevřít akci',onclick:function(){ startEdit(e.id); }}),
         h('span',{class:'dt',text:short(e.zahajeni)+' – '+short(e.ukonceni)+' · '+stav(e)})),
       h('div',{class:'gtrack'},
         pre>0 ? bar('prep', x.ins, addDays(e.zahajeni,-1), rs, total, 'Osadit od '+long(x.ins)) : null,
@@ -507,7 +516,7 @@ function startNew(){
 }
 function startEdit(id){
   var e = S.events.filter(function(x){ return x.id===id; })[0]; if (!e) return;
-  if (!isMine(e)){ S.error = 'Tuto akci může upravit jen '+nameOf(e.vytvoril)+'.'+(canMark() ? ' Osazení a sejmutí můžete označit v záložce Úkoly.' : ''); render(); return; }
+  if (!isMine(e)){ openPreview(id); return; }
   S.editing = id; S.error = '';
   S.draft = {nazev:e.nazev||'',lokalita:e.lokalita||'',zakazka:e.zakazka||'',zahajeni:e.zahajeni||'',ukonceni:e.ukonceni||'',
     predstih:num(e.predstih,1),dobeh:num(e.dobeh,0),
@@ -688,7 +697,8 @@ function eventCard(e){
          }}),
          h('button',{type:'button',class:'btn small ghost',text:'Ne',onclick:function(){ S.confirmDel = null; render(); }})]
       : [h('button',{type:'button',class:'btn small',text:'Upravit',onclick:function(){ startEdit(e.id); }}),
-         h('button',{type:'button',class:'btn small ghost',text:'Smazat',onclick:function(){ S.confirmDel = e.id; render(); }})]) : (S.canWrite ? h('span',{class:'who',text:'Upravit nebo smazat může jen '+nameOf(e.vytvoril)+'.'}) : null)));
+         h('button',{type:'button',class:'btn small ghost',text:'Smazat',onclick:function(){ S.confirmDel = e.id; render(); }})]) : [h('button',{type:'button',class:'btn small',text:'Náhled',onclick:function(){ openPreview(e.id); }}),
+         S.canWrite ? h('span',{class:'who',text:'Upravit nebo smazat může jen '+nameOf(e.vytvoril)+'.'}) : null]));
 }
 function norm(x){ return String(x==null?'':x).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
 function haystack(e){
@@ -718,6 +728,45 @@ function updAkceList(){
   box.replaceChildren.apply(box, v.nodes);
   if (info) info.textContent = v.info;
 }
+/* ---------- náhled akce (jen pro čtení) ---------- */
+function openPreview(id){ S.preview = id; S.error = ''; render(); window.scrollTo(0,0); }
+function closePreview(){ S.preview = null; render(); }
+document.addEventListener('keydown', function(ev){ if (ev.key==='Escape' && S.preview) closePreview(); });
+function pvRow(label, content){ return content==null || content==='' ? null : [h('dt',{text:label}), h('dd',null,content)]; }
+function markText(m, doneWord, waitWord){
+  if (!m) return h('span',{class:'wait',text:waitWord});
+  return h('span',{class:'ok',text:doneWord+(validIso(m.datum)?' '+short(m.datum):'')+(m.kdo?' · '+nameOf(m.kdo):'')});
+}
+function renderPreview(){
+  var e = S.events.filter(function(x){ return x.id===S.preview; })[0];
+  var back = h('button',{type:'button',class:'btn ghost',text:'‹ Zpět',onclick:closePreview});
+  if (!e) return h('div',null, h('div',{class:'empty'}, h('b',{text:'Tato akce už neexistuje'}), 'Někdo ji mezitím smazal.', h('div',null, back)));
+  var mine = isMine(e), okDates = validIso(e.zahajeni) && validIso(e.ukonceni);
+  var ins = validIso(e.zahajeni) ? addDays(e.zahajeni,-num(e.predstih,1)) : '';
+  var rem = validIso(e.ukonceni) ? addDays(e.ukonceni,num(e.dobeh,0)) : '';
+  var znacky = (e.znacky||[]).filter(function(z){ return z && z.kod; });
+  var rows = [
+    pvRow('Lokalita', e.lokalita),
+    pvRow('Zakázka', e.zakazka),
+    pvRow('Akce platí', okDates ? long(e.zahajeni)+' – '+long(e.ukonceni) : ''),
+    pvRow('Osadit do', ins ? h('span',null, long(ins)+' · ', markText(e.osazeno,'Osazeno','čeká na osazení')) : ''),
+    pvRow('Sejmout do', rem ? h('span',null, long(rem)+' · ', markText(e.sejmuto,'Sejmuto','zatím nesejmuto')) : ''),
+    pvRow('DIO', dioList(e)),
+    pvRow('Značky', znacky.length ? h('div',{class:'signs'}, znacky.map(function(z){ return plate(z); })) : ''),
+    pvRow('Poznámka', e.poznamka),
+    pvRow('Zadal', (e.vytvoril ? nameOf(e.vytvoril) : '')+(validIso(e.vytvoreno) ? (e.vytvoril?' · ':'')+long(e.vytvoreno) : ''))
+  ].filter(Boolean);
+  rows = [].concat.apply([], rows);
+  return h('div',null,
+    h('div',{class:'pv-actions'}, back,
+      (mine && S.canWrite) ? h('button',{type:'button',class:'btn primary',text:'Upravit',onclick:function(){ var id = e.id; S.preview = null; startEdit(id); }}) : null),
+    mine ? null : h('div',{class:'banner'}, h('span',{text:'Náhled jen pro čtení. Akci zadal(a) '+(e.vytvoril ? nameOf(e.vytvoril) : 'někdo jiný')+', upravit nebo smazat ji může jen autor.'})),
+    h('article',{class:'view'},
+      h('div',{class:'chips'}, h('span',{class:'status',text:stav(e)})),
+      h('h2',{text:e.nazev||'Bez názvu'}),
+      h('dl',{class:'kv'}, rows)));
+}
+
 function renderAkce(){
   if (S.editing && S.draft) return renderForm();
   var root = h('div');
@@ -747,6 +796,7 @@ function render(){
   var keep = (ae && ae.id && app.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) ? {id:ae.id, a:ae.selectionStart, b:ae.selectionEnd} : null;
   var body;
   if (S.tab==='akce' && S.editing && S.draft) body = renderAkce();
+  else if (S.preview && S.loaded) body = renderPreview();
   else if (!S.loaded) body = h('div',{class:'empty'}, h('b',{text:'Načítám akce…'}), S.slow ? 'Spojení se sdílenými daty trvá déle než obvykle.' : '');
   else body = S.tab==='harmonogram' ? renderGantt() : (S.tab==='akce' ? renderAkce() : renderTasks());
   var names = {ukoly:'Úkoly',harmonogram:'Harmonogram',akce:'Akce'};

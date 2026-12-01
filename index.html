@@ -246,6 +246,8 @@ var S = {
   q:'', assets:null, live:false, lastSync:'', baseline:'', conflict:'', uploading:false,
   ready:false, checking:false, name:'', pin:'', gateErr:'', role:''
 };
+// Každé nastavení chybové hlášky si zapamatuje čas, aby se její odpočet vždy začal znovu od nuly.
+(function(){ var val = S.error || ''; Object.defineProperty(S,'error',{enumerable:true, get:function(){ return val; }, set:function(v){ val = v || ''; S.errStamp = val ? Date.now() + Math.random() : 0; }}); })();
 var ID_RE = /^[0-9a-f]{32}$/;
 function cleanDio(arr){
   return Array.isArray(arr) ? arr.filter(function(f){ return f && ID_RE.test(f.id); })
@@ -276,7 +278,7 @@ function isMine(e){ return !e.vytvoril || norm(e.vytvoril)===norm(S.name); }
 function canMark(){ return S.role==='realizace'; }
 
 function goTab(t){
-  S.tab = t; S.confirmDel = null;
+  S.tab = t; S.confirmDel = null; S.error = '';
   if (location.hash !== '#'+t) location.hash = t;
   render();
 }
@@ -757,10 +759,17 @@ function render(){
       return h('a',{href:'#'+t,'aria-current':S.tab===t?'page':null,text:names[t],onclick:function(ev){ ev.preventDefault(); goTab(t); }});
     })),
     S.loadErr ? h('div',{class:'banner err',role:'alert'}, h('span',{text:S.loadErr})) : null,
-    S.error ? h('div',{class:'banner err',role:'alert'}, h('span',{text:S.error}), h('button',{type:'button',text:'Zavřít',onclick:function(){ S.error=''; render(); }})) : null,
+    S.error ? h('div',{class:'banner err',id:'err-banner',role:'alert'}, h('span',{text:S.error}), h('button',{type:'button',text:'Zavřít',onclick:function(){ S.error=''; render(); }})) : null,
     (!S.canWrite && S.loaded) ? h('div',{class:'banner'}, h('span',{text:'Máte přístup jen pro čtení. Změny tu nejde ukládat.'})) : null,
     body].filter(Boolean));
   window.scrollTo(0,y);
+  // chybová hláška zmizí sama po 8 sekundách (bez překreslení stránky, aby se nic nepřepsalo)
+  if (S.error){
+    if (S.errShown!==S.errStamp){
+      S.errShown = S.errStamp; clearTimeout(S.errTimer);
+      S.errTimer = setTimeout(function(){ S.error = ''; S.errShown = 0; var b = document.getElementById('err-banner'); if (b) b.remove(); }, 8000);
+    }
+  } else { S.errShown = 0; clearTimeout(S.errTimer); }
   if (keep){ var el = document.getElementById(keep.id); if (el){ el.focus(); try { if (keep.a!=null) el.setSelectionRange(keep.a, keep.b); } catch(e){} } }
 }
 

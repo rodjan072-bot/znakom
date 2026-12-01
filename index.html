@@ -244,7 +244,7 @@ var S = {
   tab:'ukoly', statusF:'open', typeF:'all', weekOffset:0,
   editing:null, draft:null, confirmDel:null, busy:false, error:'', names:{}, slow:false,
   q:'', assets:null, live:false, lastSync:'', baseline:'', conflict:'', uploading:false,
-  ready:false, checking:false, name:'', pin:'', gateErr:''
+  ready:false, checking:false, name:'', pin:'', gateErr:'', role:''
 };
 var ID_RE = /^[0-9a-f]{32}$/;
 function cleanDio(arr){
@@ -272,6 +272,8 @@ function dioList(e){
 var nameOf = function(id){ return id ? String(id) : ''; };
 // Upravit nebo smazat akci smí jen ten, kdo ji vytvořil (u starých akcí bez autora kdokoli).
 function isMine(e){ return !e.vytvoril || norm(e.vytvoril)===norm(S.name); }
+// Osazení a sejmutí smí označit jen určená osoba (v online verzi role realizace).
+function canMark(){ return S.role==='realizace'; }
 
 function goTab(t){
   S.tab = t; S.confirmDel = null;
@@ -323,13 +325,14 @@ async function write(fn){
   try { await fn(); await refresh(true); return true; }
   catch (err) {
     var st = err && err.status;
-    S.error = (st===401||st===403) ? 'Změnu se nepodařilo uložit. Zkontrolujte PIN (odkaz Jméno nahoře, změnit).'
+    S.error = (st===401||st===403) ? ((err.detail && /realizace/.test(err.detail)) ? err.detail : 'Změnu se nepodařilo uložit. Zkontrolujte jméno a PIN (odkaz Jméno nahoře, změnit).')
       : st===400 ? 'Server změnu odmítl. Zkontrolujte termíny a to, že akce je osazená dřív, než se označí jako sejmutá.'
       : 'Uložení se nepodařilo. Zkuste to prosím znovu.';
     return false;
   } finally { S.busy = false; render(); }
 }
 function mark(id, type, on){
+  if (!canMark()){ S.error = 'Osazení a sejmutí smí označit jen osoba z realizace.'; render(); return Promise.resolve(false); }
   var ev = S.events.filter(function(x){ return x.id===id; })[0];
   if (!ev){ S.error = 'Tuto akci mezitím někdo smazal.'; render(); return Promise.resolve(false); }
   if (type==='sejmout' && on && !ev.osazeno){ S.error = 'Akci nejde označit jako sejmutou, protože zatím není označena jako osazená.'; render(); return Promise.resolve(false); }
@@ -359,7 +362,7 @@ function taskCard(t){
   var needInstall = !ins && !t.done && !e.osazeno;
   var lockedInstall = ins && !!t.done && !!e.sejmuto;
   var ctl = h('button',{type:'button',class:'btn '+(t.done?'ghost small':'primary'),
-    disabled: (!S.canWrite || S.busy || needInstall || lockedInstall) ? true : null,
+    disabled: (!S.canWrite || !canMark() || S.busy || needInstall || lockedInstall) ? true : null,
     text: t.done ? 'Vrátit zpět' : (ins ? 'Označit jako osazeno' : 'Označit jako sejmuto'),
     onclick:function(){ mark(e.id, t.type, !t.done); }});
   var who = t.done ? (ins?'Osazeno ':'Sejmuto ')+short(t.done.datum||t.date)+(t.done.kdo?' · '+nameOf(t.done.kdo):'') : '';
@@ -377,7 +380,8 @@ function taskCard(t){
     e.poznamka ? h('div',{class:'note',text:e.poznamka}) : null,
     needInstall ? h('div',{class:'warn',text:'Nejdřív musí být značení osazené. Až se označí osazení, půjde ho sejmout.'}) : null,
     lockedInstall ? h('div',{class:'meta',text:'Osazení nejde vrátit zpět, protože akce je už sejmutá.'}) : null,
-    h('div',{class:'foot'}, ctl, who ? h('span',{class:'who',text:who}) : null));
+    h('div',{class:'foot'}, ctl, who ? h('span',{class:'who',text:who}) : null,
+      !canMark() ? h('span',{class:'who',text:'Označit smí jen osoba z realizace.'}) : null));
 }
 function renderTasks(){
   var t0 = today(), all = buildTasks(), open = all.filter(function(t){ return !t.done; });
@@ -748,7 +752,7 @@ function render(){
     h('header',{class:'top'},
       h('div',null, h('h1',{text:'Plán osazení'}), h('div',{class:'sub',text:'Přechodné dopravní značení'})),
       h('div',{class:'today'}, 'Dnes '+long(today()), syncEl(),
-        h('button',{type:'button',class:'linkbtn',text:'Jméno: '+(S.name||'—')+' (změnit)',onclick:function(){ S.ready = false; S.gateErr = ''; render(); }}))),
+        h('button',{type:'button',class:'linkbtn',text:'Jméno: '+(S.name||'—')+(S.role==='realizace'?' · realizace':'')+' (změnit)',onclick:function(){ S.ready = false; S.gateErr = ''; render(); }}))),
     h('nav',{class:'tabs','aria-label':'Sekce'}, TABS.map(function(t){
       return h('a',{href:'#'+t,'aria-current':S.tab===t?'page':null,text:names[t],onclick:function(ev){ ev.preventDefault(); goTab(t); }});
     })),
@@ -765,9 +769,10 @@ var CFG = window.APP_CONFIG || {};
 var BASE = String(CFG.SUPABASE_URL || '').trim().replace(/\/+$/,'').replace(/\/rest\/v1$/,'');
 if (BASE && !/^https?:\/\//.test(BASE)) BASE = 'https://' + BASE;
 var REST = BASE + '/rest/v1';
+function b64(s){ try { return btoa(unescape(encodeURIComponent(s))); } catch(e){ return ''; } }
 function headers(extra){
   var key = String(CFG.SUPABASE_KEY || '').trim();
-  var h0 = {apikey:key, 'x-pin':S.pin||''};
+  var h0 = {apikey:key, 'x-pin':S.pin||'', 'x-user':b64(S.name||'')};
   if (key.indexOf('eyJ')===0) h0.Authorization = 'Bearer '+key;
   return Object.assign(h0, extra||{});
 }
@@ -813,7 +818,7 @@ function renderGate(){
   var pin = h('input',{id:'g-pin',type:'password',value:S.pin,autocomplete:'current-password'});
   return h('form',{class:'form gate',onsubmit:function(ev){ ev.preventDefault(); enter(name.value.trim(), pin.value); }},
     h('h2',{text:'Plán osazení'}),
-    h('p',{class:'hint',text:'Jméno se ukáže u úkolů, které označíte jako hotové. PIN vám dá správce aplikace.'}),
+    h('p',{class:'hint',text:'Jméno se ukáže u úkolů, které označíte jako hotové. Jméno a PIN vám dá správce aplikace.'}),
     h('label',{class:'fld','for':'g-name'}, h('span',{text:'Vaše jméno'}), name),
     h('label',{class:'fld','for':'g-pin'}, h('span',{text:'PIN'}), pin),
     S.gateErr ? h('p',{class:'formerr',role:'alert',text:S.gateErr}) : null,
@@ -822,18 +827,19 @@ function renderGate(){
 async function enter(name, pin){
   if (!name){ S.gateErr = 'Zadejte své jméno.'; render(); return; }
   S.name = name; S.pin = pin; S.gateErr = ''; S.checking = true; render();
-  var ok = false;
-  try { ok = await req('POST','/rpc/check_pin',{}); }
+  var role = null;
+  try { role = await req('POST','/rpc/moje_role',{}); }
   catch(e){
     S.checking = false; var st = e && e.status;
     S.gateErr = !st ? 'Nepodařilo se spojit se serverem. Zkontrolujte v config.js adresu projektu (začíná https:// a končí .supabase.co) a připojení k internetu.'
-      : st===404 ? 'Server nezná funkci check_pin (chyba 404). Spusťte v Supabase znovu celý soubor schema.sql a počkejte minutu.'
+      : st===404 ? 'Server nezná funkci moje_role (chyba 404). Spusťte v Supabase znovu celý soubor schema.sql a počkejte minutu.'
       : (st===401||st===403) ? 'Server odmítl klíč (chyba '+st+'). Do config.js patří veřejný klíč anon nebo publishable, ne secret.'
       : 'Server vrátil chybu '+st+(e.detail ? ': '+e.detail : '')+'.';
     render(); return;
   }
   S.checking = false;
-  if (ok!==true){ S.gateErr = 'PIN nesouhlasí.'; render(); return; }
+  if (role!=='realizace' && role!=='projektant'){ S.gateErr = 'Jméno nebo PIN nesouhlasí. U jmen z realizace záleží na diakritice.'; render(); return; }
+  S.role = role;
   try { localStorage.setItem('plan-osazeni', JSON.stringify({name:name,pin:pin})); } catch(e){}
   S.ready = true; S.assets = makeAssets(); start();
 }

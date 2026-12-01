@@ -505,7 +505,7 @@ function startNew(){
 }
 function startEdit(id){
   var e = S.events.filter(function(x){ return x.id===id; })[0]; if (!e) return;
-  if (!isMine(e)){ S.error = 'Tuto akci může upravit jen '+nameOf(e.vytvoril)+'. Označit osazení nebo sejmutí ale může kdokoli.'; render(); return; }
+  if (!isMine(e)){ S.error = 'Tuto akci může upravit jen '+nameOf(e.vytvoril)+'.'+(canMark() ? ' Osazení a sejmutí můžete označit v záložce Úkoly.' : ''); render(); return; }
   S.editing = id; S.error = '';
   S.draft = {nazev:e.nazev||'',lokalita:e.lokalita||'',zakazka:e.zakazka||'',zahajeni:e.zahajeni||'',ukonceni:e.ukonceni||'',
     predstih:num(e.predstih,1),dobeh:num(e.dobeh,0),

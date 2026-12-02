@@ -292,7 +292,7 @@ var S = {
   editing:null, draft:null, confirmDel:null, busy:false, error:'', names:{}, slow:false,
   q:'', assets:null, live:false, lastSync:'', baseline:'', conflict:'', uploading:false,
   ready:false, checking:false, name:'', pin:'', gateErr:'', role:'',
-  proj:[], pErr:'', pq:'', pStatus:'open', pMine:false, pEditing:null, pDraft:null, pView:null, pConfirm:null, pNotice:null, pDelAsk:false
+  proj:[], pErr:'', pq:'', pStatus:'all', pMine:false, pEditing:null, pDraft:null, pView:null, pConfirm:null, pNotice:null, pDelAsk:false
 };
 // Každé nastavení chybové hlášky si zapamatuje čas, aby se její odpočet vždy začal znovu od nuly.
 (function(){ var val = S.error || ''; Object.defineProperty(S,'error',{enumerable:true, get:function(){ return val; }, set:function(v){ val = v || ''; S.errStamp = val ? Date.now() + Math.random() : 0; }}); })();
@@ -550,7 +550,7 @@ function blankSign(){ return {kod:'',pocet:1,popis:''}; }
 function startNew(){
   S.editing = 'new'; S.error = '';
   S.baseline = ''; S.conflict = '';
-  S.draft = {nazev:'',lokalita:'',zakazka:'',zahajeni:'',ukonceni:'',predstih:1,dobeh:0,znacky:[],dio:[],added:[],removed:[],poznamka:''};
+  S.draft = {nazev:'',lokalita:'',zakazka:'',zahajeni:'',ukonceni:'',predstih:0,dobeh:0,znacky:[],dio:[],added:[],removed:[],poznamka:''};
   goTab('akce');
 }
 function startEdit(id){
@@ -831,8 +831,8 @@ function renderAkce(){
 
 /* ---------- záložka Projekce (jen pro projektanty) ---------- */
 var VYRIZENI = ['PD','PČR','Stanovení','ZUK','MÚP'];
-var URADY = [['zakaznik','Zákazník'],['jagerova','Vlasta Jágerová'],['pcr','Policie ČR'],['stanoveni','Stanovení PÚP / MÚP'],['bkom','BKOM'],['sus','SÚS'],['rsd','ŘSD'],
-  ['obec','Obec / MČ'],['dpmb','DPMB'],['ids','IDS JMK'],['mmb','MMB – OI'],['zuk','ZUK / Uzavírka']];
+var URADY = [['zakaznik','Zákazník'],['pcr','Policie ČR'],['stanoveni','Stanovení PÚP / MÚP'],['bkom','BKOM'],['sus','SÚS'],['rsd','ŘSD'],
+  ['obec','Obec / MČ'],['dpmb','DPMB'],['ids','IDS JMK'],['mmb','MMB – OI'],['zuk','ZUK / Uzavírka'],['jagerova','Vlasta Jägerová']];
 var ANO3 = [['','—'],['ano','Ano, vyřízeno'],['nepotreba','Nepožaduje se']];
 // stejné porovnání jmen jako v databázi (funkce jmeno_klic): bez rozlišení velikosti písmen, s ohledem na diakritiku
 function jkey(x){

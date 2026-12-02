@@ -221,6 +221,33 @@ table.ptab{border-collapse:separate;border-spacing:0;font-size:13px;min-width:ma
 .urow .fld>span{font-size:12px}
 @media (max-width:640px){.urow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.urow .un,.urow .chk{grid-column:1/-1}.ptab .first{width:170px;min-width:170px;max-width:170px}}
 .form.wide{max-width:900px}
+
+/* Výjezdy */
+.vgroup{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px;break-inside:avoid}
+.vhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-bottom:8px}
+.vhead h3{margin:0;font:600 21px/1.15 var(--font-head);overflow-wrap:anywhere}
+.vtab{width:100%;border-collapse:collapse;font-size:14px}
+.vtab th,.vtab td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line-2);vertical-align:top}
+.vtab th{font:600 12px var(--font-head);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.vtab td.pz{overflow-wrap:anywhere;min-width:120px}
+.vtab .ra{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.vtab .ra .btn{min-height:34px;padding:0 10px;font-size:14px}
+.vscroll{overflow-x:auto}
+.chip.svoz{background:var(--remove-soft);color:var(--remove)}
+.chip.navoz{background:var(--install-soft);color:var(--install)}
+.searchbar .fld input{flex:0 0 auto;max-width:none}
+.searchbar{align-items:flex-end}
+.printhead{display:none}
+@media print{
+  html:root:root:root{--bg:#fff;--surface:#fff;--ink:#000;--ink-2:#333;--line:#888;--line-2:#bbb;--accent:#000;--install:#000;--install-soft:#fff;--remove:#000;--remove-soft:#fff;--ok:#000;--ok-soft:#fff;color-scheme:light}
+  body{padding:0;font-size:12pt}
+  nav.tabs,.today,.noprint,.banner,.linkbtn,.sync{display:none!important}
+  .printhead{display:block;margin:0 0 12px}
+  .printhead h2{margin:0 0 4px;font:600 22pt var(--font-head)}
+  .vgroup{border:1px solid #888}
+  .vtab th,.vtab td{border-bottom:1px solid #bbb}
+  .chip{border:1px solid #000;background:#fff!important;color:#000!important}
+}
 </style>
 
 </head>
@@ -242,7 +269,7 @@ table.ptab{border-collapse:separate;border-spacing:0;font-size:13px;min-width:ma
 'use strict';
 var WEEKS = 6;
 var DNY = ['ne','po','út','st','čt','pá','so'];
-var TABS = ['ukoly','harmonogram','akce','projekce'];
+var TABS = ['ukoly','harmonogram','akce','projekce','vyjezdy'];
 
 /* ---------- datum ---------- */
 var pad = function(n){ return String(n).padStart(2,'0'); };
@@ -292,7 +319,8 @@ var S = {
   editing:null, draft:null, confirmDel:null, busy:false, error:'', names:{}, slow:false,
   q:'', assets:null, live:false, lastSync:'', baseline:'', conflict:'', uploading:false,
   ready:false, checking:false, name:'', pin:'', gateErr:'', role:'',
-  proj:[], pErr:'', pq:'', pStatus:'all', pMine:false, pEditing:null, pDraft:null, pView:null, pConfirm:null, pNotice:null, pDelAsk:false
+  proj:[], pErr:'', pq:'', pStatus:'all', pMine:false, pEditing:null, pDraft:null, pView:null, pConfirm:null, pNotice:null, pDelAsk:false,
+  vyj:[], vErr:'', vAkce:'', vOd:'', vDo:'', vEditing:null, vDraft:null, vDelAsk:null
 };
 // Každé nastavení chybové hlášky si zapamatuje čas, aby se její odpočet vždy začal znovu od nuly.
 (function(){ var val = S.error || ''; Object.defineProperty(S,'error',{enumerable:true, get:function(){ return val; }, set:function(v){ val = v || ''; S.errStamp = val ? Date.now() + Math.random() : 0; }}); })();
@@ -340,9 +368,9 @@ window.addEventListener('hashchange', function(){
 function buildTasks(){
   var out = [];
   S.events.forEach(function(e){
-    if (!validIso(e.zahajeni) || !validIso(e.ukonceni)) return;
+    if (!validIso(e.zahajeni)) return;
     out.push({e:e, type:'osadit', date:addDays(e.zahajeni, -num(e.predstih,1)), done:e.osazeno||null});
-    out.push({e:e, type:'sejmout', date:addDays(e.ukonceni, num(e.dobeh,0)), done:e.sejmuto||null});
+    if (validIso(e.ukonceni)) out.push({e:e, type:'sejmout', date:addDays(e.ukonceni, num(e.dobeh,0)), done:e.sejmuto||null});
   });
   return out;
 }
@@ -361,6 +389,8 @@ function aggregate(tasks){
   });
   return Array.from(m).sort(function(a,b){ return cmpStr(a[0],b[0]); });
 }
+// text o době platnosti akce; akce bez konce je trvalé značení (MÚP)
+function rangeText(e){ return validIso(e.ukonceni) ? short(e.zahajeni)+' – '+short(e.ukonceni) : 'od '+short(e.zahajeni)+', trvalé značení'; }
 function plate(z, inline){
   return h('div',{class:'plate'+(inline?' inline':'')},
     h('span',{class:'code',text:z.kod}),
@@ -424,13 +454,14 @@ function taskCard(t){
     h('div',null,
       h('h3',{text:e.nazev||'Bez názvu'}),
       e.lokalita ? h('div',{class:'meta',text:e.lokalita}) : null,
-      h('div',{class:'meta',text:'Akce platí '+short(e.zahajeni)+' – '+short(e.ukonceni)+(e.zakazka?' · zakázka '+e.zakazka:'')})),
+      h('div',{class:'meta',text:'Akce platí '+rangeText(e)+(e.zakazka?' · zakázka '+e.zakazka:'')})),
     dioList(e),
     (e.znacky && e.znacky.length) ? h('div',{class:'signs'}, e.znacky.map(function(z){ return plate(z); })) : null,
     e.poznamka ? h('div',{class:'note',text:e.poznamka}) : null,
     needInstall ? h('div',{class:'warn',text:'Nejdřív musí být značení osazené. Až se označí osazení, půjde ho sejmout.'}) : null,
     lockedInstall ? h('div',{class:'meta',text:'Osazení nejde vrátit zpět, protože akce je už sejmutá.'}) : null,
     h('div',{class:'foot'}, ctl, who ? h('span',{class:'who',text:who}) : null,
+      (canMark() && S.canWrite) ? h('button',{type:'button',class:'btn small ghost',text:'Zapsat výjezd',onclick:function(){ startVyjNew(e.id); }}) : null,
       !canMark() ? h('span',{class:'who',text:'Označit smí jen osoba z realizace.'}) : null));
 }
 function renderTasks(){
@@ -500,10 +531,10 @@ function stav(e){ return e.sejmuto ? 'Sejmuto' : (e.osazeno ? 'Osazeno' : 'Ček�
 function renderGantt(){
   var t0 = today(), total = WEEKS*7;
   var rs = addDays(mondayOf(t0), S.weekOffset*7), re = addDays(rs,total-1);
-  var items = S.events.filter(function(e){ return validIso(e.zahajeni)&&validIso(e.ukonceni); }).map(function(e){
-    return {e:e, ins:addDays(e.zahajeni,-num(e.predstih,1)), rem:addDays(e.ukonceni,num(e.dobeh,0))};
+  var items = S.events.filter(function(e){ return validIso(e.zahajeni); }).map(function(e){
+    return {e:e, ins:addDays(e.zahajeni,-num(e.predstih,1)), rem:validIso(e.ukonceni) ? addDays(e.ukonceni,num(e.dobeh,0)) : ''};
   }).sort(function(a,b){ return a.ins.localeCompare(b.ins) || cmpStr(a.e.nazev,b.e.nazev); });
-  var visible = items.filter(function(x){ return x.rem>=rs && x.ins<=re; });
+  var visible = items.filter(function(x){ return (!x.rem || x.rem>=rs) && x.ins<=re; });
   var root = h('div');
   root.append(h('div',{class:'toolbar'},
     h('h2',{text:short(rs)+' – '+long(re)}),
@@ -529,11 +560,11 @@ function renderGantt(){
     g.append(h('div',{class:'grow'},
       h('div',{class:'glabel'},
         h('button',{type:'button',class:'nm',text:e.nazev||'Bez názvu',title:'Otevřít akci',onclick:function(){ startEdit(e.id); }}),
-        h('span',{class:'dt',text:short(e.zahajeni)+' – '+short(e.ukonceni)+' · '+stav(e)})),
+        h('span',{class:'dt',text:rangeText(e)+' · '+stav(e)})),
       h('div',{class:'gtrack'},
         pre>0 ? bar('prep', x.ins, addDays(e.zahajeni,-1), rs, total, 'Osadit od '+long(x.ins)) : null,
-        bar('act', e.zahajeni, e.ukonceni, rs, total, 'Akce '+short(e.zahajeni)+' – '+short(e.ukonceni)),
-        post>0 ? bar('post', addDays(e.ukonceni,1), x.rem, rs, total, 'Sejmout do '+long(x.rem)) : null,
+        bar('act', e.zahajeni, validIso(e.ukonceni) ? e.ukonceni : re, rs, total, 'Akce '+rangeText(e)),
+        (post>0 && x.rem) ? bar('post', addDays(e.ukonceni,1), x.rem, rs, total, 'Sejmout do '+long(x.rem)) : null,
         todayLine())));
   });
   root.append(h('div',{class:'gwrap'}, g));
@@ -550,14 +581,14 @@ function blankSign(){ return {kod:'',pocet:1,popis:''}; }
 function startNew(){
   S.editing = 'new'; S.error = '';
   S.baseline = ''; S.conflict = '';
-  S.draft = {nazev:'',lokalita:'',zakazka:'',zahajeni:'',ukonceni:'',predstih:0,dobeh:0,znacky:[],dio:[],added:[],removed:[],poznamka:''};
+  S.draft = {nazev:'',lokalita:'',zakazka:'',zahajeni:'',ukonceni:'',trvale:false,predstih:0,dobeh:0,znacky:[],dio:[],added:[],removed:[],poznamka:''};
   goTab('akce');
 }
 function startEdit(id){
   var e = S.events.filter(function(x){ return x.id===id; })[0]; if (!e) return;
   if (!isMine(e)){ openPreview(id); return; }
   S.editing = id; S.error = '';
-  S.draft = {nazev:e.nazev||'',lokalita:e.lokalita||'',zakazka:e.zakazka||'',zahajeni:e.zahajeni||'',ukonceni:e.ukonceni||'',
+  S.draft = {nazev:e.nazev||'',lokalita:e.lokalita||'',zakazka:e.zakazka||'',zahajeni:e.zahajeni||'',ukonceni:e.ukonceni||'',trvale:!validIso(e.ukonceni),
     predstih:num(e.predstih,1),dobeh:num(e.dobeh,0),
     znacky:(e.znacky||[]).map(function(z){ return {kod:z.kod||'',pocet:num(z.pocet,1),popis:z.popis||''}; }),
     dio:cleanDio(e.dio), added:[], removed:[], poznamka:e.poznamka||''};
@@ -631,7 +662,8 @@ function dioSection(d){
 
 function updPreview(){
   var p = $('#dates-preview'), d = S.draft; if (!p || !d) return;
-  p.textContent = (validIso(d.zahajeni) && validIso(d.ukonceni) && d.ukonceni>=d.zahajeni)
+  p.textContent = (d.trvale && validIso(d.zahajeni)) ? 'Osadit nejpozději '+long(addDays(d.zahajeni,-num(d.predstih,0)))+' · trvalé značení, sejmutí se neplánuje'
+    : (validIso(d.zahajeni) && validIso(d.ukonceni) && d.ukonceni>=d.zahajeni)
     ? 'Osadit nejpozději '+long(addDays(d.zahajeni,-num(d.predstih,1)))+' · sejmout '+long(addDays(d.ukonceni,num(d.dobeh,0)))
     : 'Po zadání termínů se tu ukáže, kdy osadit a kdy sejmout.';
 }
@@ -644,15 +676,15 @@ async function save(){
   }
   var nazev = d.nazev.trim();
   if (!nazev) return fail('Doplňte název akce.');
-  if (!validIso(d.zahajeni) || !validIso(d.ukonceni)) return fail('Zadejte začátek i konec akce.');
-  if (d.ukonceni < d.zahajeni) return fail('Konec akce nemůže být dříve než její začátek.');
+  if (!validIso(d.zahajeni) || (!d.trvale && !validIso(d.ukonceni))) return fail(d.trvale ? 'Zadejte začátek akce.' : 'Zadejte začátek i konec akce.');
+  if (!d.trvale && d.ukonceni < d.zahajeni) return fail('Konec akce nemůže být dříve než její začátek.');
   var znacky = d.znacky.map(function(z){
     return {kod:String(z.kod||'').trim(), pocet:Math.max(1,Math.round(num(z.pocet,1))), popis:String(z.popis||'').trim()};
   }).filter(function(z){ return z.kod; });
   if (S.uploading) return fail('Počkejte, než se dokončí nahrávání souboru.');
   if (S.conflict==='deleted') return fail('Tuto akci mezitím někdo smazal. Uložit ji už nejde.');
-  var data = {nazev:nazev, lokalita:d.lokalita.trim(), zakazka:d.zakazka.trim(), zahajeni:d.zahajeni, ukonceni:d.ukonceni,
-    predstih:Math.max(0,Math.round(num(d.predstih,1))), dobeh:Math.max(0,Math.round(num(d.dobeh,0))), znacky:znacky, poznamka:d.poznamka.trim(), dio:cleanDio(d.dio)};
+  var data = {nazev:nazev, lokalita:d.lokalita.trim(), zakazka:d.zakazka.trim(), zahajeni:d.zahajeni, ukonceni:d.trvale ? null : d.ukonceni,
+    predstih:Math.max(0,Math.round(num(d.predstih,1))), dobeh:d.trvale ? 0 : Math.max(0,Math.round(num(d.dobeh,0))), znacky:znacky, poznamka:d.poznamka.trim(), dio:cleanDio(d.dio)};
   var isNew = S.editing==='new', id = S.editing, removed = d.removed.slice();
   var ok = await write(function(){
     return isNew
@@ -692,8 +724,10 @@ function renderForm(){
     h('div',{class:'grid2'},
       text('lokalita','f-lokalita','Lokalita','ulice, úsek'),
       text('zakazka','f-zakazka','Číslo zakázky','nepovinné')),
-    h('div',{class:'grid2'}, date('zahajeni','f-zahajeni','Začátek akce'), date('ukonceni','f-ukonceni','Konec akce')),
-    h('div',{class:'grid2'}, numf('predstih','f-predstih','Osadit dní před začátkem'), numf('dobeh','f-dobeh','Sejmout dní po konci')),
+    h('div',{class:'grid2'}, date('zahajeni','f-zahajeni','Začátek akce'),
+      d.trvale ? h('div',{class:'fld'}, h('span',{text:'Konec akce'}), h('p',{class:'hint',text:'Trvalé značení, konec nemá. Sejmutí se neplánuje.'})) : date('ukonceni','f-ukonceni','Konec akce')),
+    h('label',{class:'chk','for':'f-trvale'}, h('input',{id:'f-trvale',type:'checkbox',checked:d.trvale?true:null,onchange:function(ev){ d.trvale = ev.target.checked; render(); }}), 'Trvalé značení (akce nemá konec)'),
+    h('div',{class:'grid2'}, numf('predstih','f-predstih','Osadit dní před začátkem'), d.trvale ? null : numf('dobeh','f-dobeh','Sejmout dní po konci')),
     h('p',{class:'hint',id:'dates-preview'}),
     dioSection(d),
     h('div',{class:'srows',role:'group','aria-labelledby':'sg-label'},
@@ -720,7 +754,7 @@ function eventCard(e){
     h('div',null,
       h('h3',{text:e.nazev||'Bez názvu'}),
       e.lokalita ? h('div',{class:'meta',text:e.lokalita}) : null,
-      h('div',{class:'meta',text:'Akce '+short(e.zahajeni||'1970-01-01')+' – '+short(e.ukonceni||'1970-01-01')+
+      h('div',{class:'meta',text:'Akce '+short(e.zahajeni||'1970-01-01')+(validIso(e.ukonceni) ? ' – '+short(e.ukonceni) : ' · trvalé značení')+
         (validIso(e.zahajeni)?' · osadit do '+short(addDays(e.zahajeni,-num(e.predstih,1))):'')+
         (validIso(e.ukonceni)?' · sejmout '+short(addDays(e.ukonceni,num(e.dobeh,0))):'')})),
     dioList(e),
@@ -790,8 +824,9 @@ function renderPreview(){
   var rows = [
     pvRow('Lokalita', e.lokalita),
     pvRow('Zakázka', e.zakazka),
-    pvRow('Akce platí', okDates ? long(e.zahajeni)+' – '+long(e.ukonceni) : ''),
+    pvRow('Akce platí', validIso(e.zahajeni) ? long(e.zahajeni)+(validIso(e.ukonceni) ? ' – '+long(e.ukonceni) : ' · trvalé značení, konec nemá') : ''),
     pvRow('Osadit do', ins ? h('span',null, long(ins)+' · ', markText(e.osazeno,'Osazeno','čeká na osazení')) : ''),
+    (validIso(e.zahajeni) && !rem) ? pvRow('Sejmutí','Neplánuje se (trvalé značení)') : null,
     pvRow('Sejmout do', rem ? h('span',null, long(rem)+' · ', markText(e.sejmuto,'Sejmuto','zatím nesejmuto')) : ''),
     pvRow('DIO', dioList(e)),
     pvRow('Značky', znacky.length ? h('div',{class:'signs'}, znacky.map(function(z){ return plate(z); })) : ''),
@@ -831,8 +866,8 @@ function renderAkce(){
 
 /* ---------- záložka Projekce (jen pro projektanty) ---------- */
 var VYRIZENI = ['PD','PČR','Stanovení','ZUK','MÚP'];
-var URADY = [['zakaznik','Zákazník'],['jagerova','Vlasta Jágerová'],['pcr','Policie ČR'],['stanoveni','Stanovení PÚP / MÚP'],['bkom','BKOM'],['sus','SÚS'],['rsd','ŘSD'],
-  ['obec','Obec / MČ'],['dpmb','DPMB'],['ids','IDS JMK'],['mmb','MMB – OI'],['zuk','ZUK / Uzavírka']];
+var URADY = [['zakaznik','Zákazník'],['pcr','Policie ČR'],['stanoveni','Stanovení PÚP / MÚP'],['bkom','BKOM'],['sus','SÚS'],['rsd','ŘSD'],
+  ['obec','Obec / MČ'],['dpmb','DPMB'],['ids','IDS JMK'],['mmb','MMB – OI'],['zuk','ZUK / Uzavírka'],['jagerova','Vlasta Jägerová']];
 var ANO3 = [['','—'],['ano','Ano, vyřízeno'],['nepotreba','Nepožaduje se']];
 // stejné porovnání jmen jako v databázi (funkce jmeno_klic): bez rozlišení velikosti písmen, s ohledem na diakritiku
 function jkey(x){
@@ -905,8 +940,9 @@ async function saveProj(handOver){
   if (!nazev) return fail('Doplňte název akce.');
   if (!validIso(d.zadani)) return fail('Zadejte, kdy byla zakázka přijata.');
   if (!d.vyrizeni) return fail('Vyberte, kam až se má akce vyřídit.');
-  if (!validIso(d.realizace_od) || !validIso(d.realizace_do)) return fail('Zadejte datum realizace od i do.');
-  if (d.realizace_do < d.realizace_od) return fail('Konec realizace nemůže být dříve než její začátek.');
+  var trv = d.vyrizeni==='MÚP';
+  if (!validIso(d.realizace_od) || (!trv && !validIso(d.realizace_do))) return fail(trv ? 'Zadejte datum realizace od.' : 'Zadejte datum realizace od i do.');
+  if (!trv && d.realizace_do < d.realizace_od) return fail('Konec realizace nemůže být dříve než její začátek.');
   if (d.dio_datum && !validIso(d.dio_datum)) return fail('Datum DIO není platné.');
   var podani = {};
   for (var i=0;i<URADY.length;i++){
@@ -919,7 +955,7 @@ async function saveProj(handOver){
   }
   if (S.uploading) return fail('Počkejte, než se dokončí nahrávání souboru.');
   var data = {nazev:nazev, lokalita:d.lokalita.trim(), zakazka:d.zakazka.trim(), zadani:d.zadani, vyrizeni:d.vyrizeni,
-    realizace_od:d.realizace_od, realizace_do:d.realizace_do, plna_moc:d.plna_moc, hmg:d.hmg, dio_datum:d.dio_datum||null,
+    realizace_od:d.realizace_od, realizace_do:trv ? null : d.realizace_do, plna_moc:d.plna_moc, hmg:d.hmg, dio_datum:d.dio_datum||null,
     podani:podani, dio:cleanDio(d.dio), firma_osoba:d.firma_osoba.trim(), poznamka:d.poznamka.trim()};
   var removed = d.removed.slice(), nm = nazev;
   var ok = await pwrite(async function(){
@@ -934,9 +970,9 @@ async function saveProj(handOver){
     S.pEditing = id; render();
   }
 }
-function pSel(d,key,id,label,opts){
+function pSel(d,key,id,label,opts,again){
   return h('label',{class:'fld','for':id}, h('span',{text:label}),
-    h('select',{id:id,onchange:function(ev){ d[key] = ev.target.value; }},
+    h('select',{id:id,onchange:function(ev){ d[key] = ev.target.value; if (again) render(); }},
       opts.map(function(o){ return h('option',{value:o[0],selected:d[key]===o[0]?true:null,text:o[1]}); })));
 }
 function renderProjForm(){
@@ -965,8 +1001,9 @@ function renderProjForm(){
     handed ? h('div',{class:'banner'}, h('span',{text:'Akce už je na realizaci ('+(validIso(cur.na_realizaci)?'od '+short(cur.na_realizaci):'')+'). Změny tady se do seznamu Akce nepropíšou, upravte je tam.'})) : null,
     text('nazev','f-nazev','Název akce','např. Uzavírka ulice, výkop kanalizace'),
     h('div',{class:'grid2'}, text('lokalita','f-lokalita','Lokalita','ulice, úsek'), text('zakazka','f-zakazka','Číslo zakázky','nepovinné')),
-    h('div',{class:'grid2'}, date(d,'zadani','f-zadani','Zakázka přijata (zadání)'), pSel(d,'vyrizeni','f-vyr','Vyřídit až do',[['','Vyberte…']].concat(VYRIZENI.map(function(v){ return [v,v]; })))),
-    h('div',{class:'grid2'}, date(d,'realizace_od','f-rod','Realizace od'), date(d,'realizace_do','f-rdo','Realizace do')),
+    h('div',{class:'grid2'}, date(d,'zadani','f-zadani','Zakázka přijata (zadání)'), pSel(d,'vyrizeni','f-vyr','Vyřídit až do',[['','Vyberte…']].concat(VYRIZENI.map(function(v){ return [v,v]; })),true)),
+    h('div',{class:'grid2'}, date(d,'realizace_od','f-rod','Realizace od'),
+      d.vyrizeni==='MÚP' ? h('div',{class:'fld'}, h('span',{text:'Realizace do'}), h('p',{class:'hint',text:'MÚP: značení zůstane trvale, konec akce nemá.'})) : date(d,'realizace_do','f-rdo','Realizace do')),
     h('div',{class:'grid2'}, pSel(d,'plna_moc','f-pm','Plná moc',ANO3), pSel(d,'hmg','f-hmg','HMG',ANO3)),
     h('div',{class:'grid2'}, date(d,'dio_datum','f-diod','Datum DIO')),
     dioSection(d),
@@ -1009,6 +1046,10 @@ function pCell(x){
 function pFlag(val){
   return val==='ano' ? h('td',{class:'c-ok',text:'✓'}) : (val==='nepotreba' ? h('td',{class:'c-na',title:'Nepožaduje se',text:'×'}) : h('td'));
 }
+function realText(p){
+  var od = validIso(p.realizace_od) ? short(p.realizace_od) : '—';
+  return (p.vyrizeni==='MÚP' || (!validIso(p.realizace_do) && validIso(p.realizace_od))) ? 'od '+od+' · trvale' : od+' – '+(validIso(p.realizace_do) ? short(p.realizace_do) : '—');
+}
 function projRow(p){
   var mine = isMineP(p), real = onReal(p), pdf = cleanDio(p.dio);
   var nm = h('button',{type:'button',class:'nm',text:p.nazev||'Bez názvu',title:mine?'Upravit':'Náhled',onclick:function(){ startProjEdit(p.id); }});
@@ -1017,7 +1058,7 @@ function projRow(p){
     h('button',{type:'button',class:'btn small ghost',text:'Zobrazit v Akcích',onclick:function(){ S.q = p.nazev||''; goTab('akce'); }}));
   else if (mine) act = h('div',{class:'ra'}, h('button',{type:'button',class:'btn small',text:'Upravit',onclick:function(){ startProjEdit(p.id); }}),
     h('button',{type:'button',class:'btn small primary',disabled:S.busy?true:null,text:'Dát na realizaci',onclick:function(){
-      if (!validIso(p.realizace_od) || !validIso(p.realizace_do)){ S.error = 'Nejdřív doplňte datum realizace od a do.'; render(); return; }
+      if (!validIso(p.realizace_od) || (p.vyrizeni!=='MÚP' && !validIso(p.realizace_do))){ S.error = 'Nejdřív doplňte datum realizace od a do.'; render(); return; }
       S.pConfirm = p.id; S.pNotice = null; render(); window.scrollTo(0,0); }}));
   else act = h('div',{class:'ra'}, h('button',{type:'button',class:'btn small',text:'Náhled',onclick:function(){ startProjEdit(p.id); }}));
   var cells = [
@@ -1027,7 +1068,7 @@ function projRow(p){
       real ? h('span',{class:'chip ok',text:'Na realizaci'}) : null),
     h('td',{text:validIso(p.zadani)?short(p.zadani):'—'}),
     h('td',{text:p.vyrizeni||'—'}),
-    h('td',{text:(validIso(p.realizace_od)?short(p.realizace_od):'—')+' – '+(validIso(p.realizace_do)?short(p.realizace_do):'—')}),
+    h('td',{text:realText(p)}),
     pFlag(p.plna_moc), pFlag(p.hmg),
     h('td',null, validIso(p.dio_datum) ? h('div',{text:short(p.dio_datum)}) : null,
       pdf.map(function(f,i){ return h('a',{class:'pl',href:fileUrl(f.id),target:'_blank',rel:'noopener',title:f.jmeno||'DIO',text:'PDF'+(pdf.length>1?' '+(i+1):'')}); }))
@@ -1079,7 +1120,7 @@ function renderProjekce(){
   var cp = S.pConfirm && S.proj.filter(function(x){ return x.id===S.pConfirm; })[0];
   if (cp && !onReal(cp)){
     root.append(h('div',{class:'banner',role:'alert'},
-      h('span',{text:'Dát akci „'+(cp.nazev||'')+'“ na realizaci? Vytvoří se v Akcích s termínem '+short(cp.realizace_od)+' – '+short(cp.realizace_do)+' a přiloženým DIO.'}),
+      h('span',{text:'Dát akci „'+(cp.nazev||'')+'“ na realizaci? Vytvoří se v Akcích s termínem '+realText(cp)+' a přiloženým DIO.'}),
       h('span',{class:'acts'},
         h('button',{type:'button',class:'btn small primary',disabled:S.busy?true:null,text:'Ano, dát na realizaci',onclick:function(){
           var id = cp.id, nm = cp.nazev||''; S.pConfirm = null;
@@ -1115,7 +1156,7 @@ function renderProjView(){
     pvRow('Projektant', nameOf(p.projektant)),
     pvRow('Lokalita', p.lokalita), pvRow('Zakázka', p.zakazka),
     pvRow('Zadání', validIso(p.zadani)?long(p.zadani):''), pvRow('Vyřídit do', p.vyrizeni),
-    pvRow('Realizace', validIso(p.realizace_od)&&validIso(p.realizace_do) ? long(p.realizace_od)+' – '+long(p.realizace_do) : ''),
+    pvRow('Realizace', validIso(p.realizace_od) ? long(p.realizace_od)+(validIso(p.realizace_do) ? ' – '+long(p.realizace_do) : ' · trvalé značení, konec nemá') : ''),
     pvRow('Plná moc', flag(p.plna_moc)), pvRow('HMG', flag(p.hmg)),
     pvRow('Datum DIO', validIso(p.dio_datum)?long(p.dio_datum):''), pvRow('DIO', dioList(p))
   ].concat(ur, [pvRow('Realizační firma', p.firma_osoba), pvRow('Poznámka', p.poznamka),
@@ -1125,6 +1166,135 @@ function renderProjView(){
     h('div',{class:'pv-actions'}, back),
     h('div',{class:'banner'}, h('span',{text:'Náhled jen pro čtení. Akci zadal(a) '+nameOf(p.projektant)+', upravit ani smazat ji může jen on(a).'})),
     h('article',{class:'view'}, h('h2',{text:p.nazev||'Bez názvu'}), h('dl',{class:'kv'}, rows)));
+}
+
+/* ---------- záložka Výjezdy (zapisuje realizace, čtou všichni) ---------- */
+var DRUH = {svoz:'Svoz', navoz:'Návoz'};
+function akceById(id){ return S.events.filter(function(x){ return x.id===id; })[0]; }
+function akceLabel(e){ return (e.nazev||'Bez názvu')+(validIso(e.zahajeni) ? ' · '+rangeText(e) : ''); }
+function akceOptions(first){
+  var l = S.events.slice().sort(function(a,b){ return cmpStr(a.nazev,b.nazev); });
+  return [[ '', first ]].concat(l.map(function(e){ return [e.id, akceLabel(e)]; }));
+}
+function startVyjNew(akceId){
+  S.vEditing = 'new'; S.vDelAsk = null; S.error = '';
+  S.vDraft = {akce_id:akceId||'', ridic:S.name||'', datum:today(), druh:'navoz', poznamka:''};
+  goTab('vyjezdy');
+}
+function startVyjEdit(id){
+  var v = S.vyj.filter(function(x){ return x.id===id; })[0]; if (!v) return;
+  S.vEditing = id; S.vDelAsk = null; S.error = '';
+  S.vDraft = {akce_id:v.akce_id, ridic:v.ridic||'', datum:v.datum||'', druh:v.druh||'navoz', poznamka:v.poznamka||''};
+  goTab('vyjezdy');
+}
+function cancelVyj(){ S.vEditing = null; S.vDraft = null; render(); }
+async function saveVyj(){
+  var d = S.vDraft, err = $('#form-error');
+  var fail = function(m){ err.textContent = m; err.hidden = false; err.scrollIntoView({block:'nearest'}); };
+  if (!canMark()) return fail('Výjezdy smí zapisovat jen osoba z realizace.');
+  if (!d.akce_id || !akceById(d.akce_id)) return fail('Vyberte akci, ke které výjezd patří.');
+  if (!d.ridic.trim()) return fail('Doplňte jméno řidiče.');
+  if (!validIso(d.datum)) return fail('Zadejte datum výjezdu.');
+  if (d.druh!=='svoz' && d.druh!=='navoz') return fail('Vyberte, jestli šlo o svoz, nebo návoz.');
+  var data = {akce_id:d.akce_id, ridic:d.ridic.trim(), datum:d.datum, druh:d.druh, poznamka:d.poznamka.trim()};
+  var isNew = S.vEditing==='new', id = S.vEditing;
+  var ok = await write(function(){
+    return isNew ? api.addVyj(Object.assign({zapsal:S.name||''}, data)) : api.updVyj(id, data);
+  });
+  if (ok){ S.vEditing = null; S.vDraft = null; render(); }
+}
+function renderVyjForm(){
+  var d = S.vDraft, isNew = S.vEditing==='new';
+  var sel = function(key,id,label,opts){
+    return h('label',{class:'fld','for':id}, h('span',{text:label}),
+      h('select',{id:id,onchange:function(ev){ d[key] = ev.target.value; }},
+        opts.map(function(o){ return h('option',{value:o[0],selected:d[key]===o[0]?true:null,text:o[1]}); })));
+  };
+  return h('form',{class:'form noprint',novalidate:true,style:'margin-bottom:16px',onsubmit:function(ev){ ev.preventDefault(); saveVyj(); }},
+    h('h2',{text:isNew?'Zapsat výjezd':'Upravit výjezd'}),
+    sel('akce_id','v-akce','Akce',akceOptions('Vyberte akci…')),
+    h('div',{class:'grid2'},
+      h('label',{class:'fld','for':'v-ridic'}, h('span',{text:'Řidič (jméno)'}),
+        h('input',{id:'v-ridic',type:'text',value:d.ridic,maxlength:'80',oninput:function(ev){ d.ridic = ev.target.value; }})),
+      h('label',{class:'fld','for':'v-datum'}, h('span',{text:'Datum výjezdu'}),
+        h('input',{id:'v-datum',type:'date',value:d.datum,oninput:function(ev){ d.datum = ev.target.value; }}))),
+    sel('druh','v-druh','Druh',[['navoz','Návoz (vezl se materiál na akci)'],['svoz','Svoz (vezl se materiál z akce)']]),
+    h('label',{class:'fld','for':'v-pozn'}, h('span',{text:'Poznámka (např. etapa, co se vezlo)'}),
+      h('textarea',{id:'v-pozn',value:d.poznamka,oninput:function(ev){ d.poznamka = ev.target.value; }})),
+    h('p',{class:'formerr',id:'form-error',role:'alert',hidden:true}),
+    h('div',{class:'form-actions'},
+      h('button',{type:'submit',class:'btn primary',disabled:S.busy?true:null,text:S.busy?'Ukládám…':'Uložit výjezd'}),
+      h('button',{type:'button',class:'btn ghost',text:'Zrušit',onclick:cancelVyj})));
+}
+function vyjFiltered(){
+  return S.vyj.filter(function(v){
+    return (!S.vAkce || v.akce_id===S.vAkce) && (!validIso(S.vOd) || v.datum>=S.vOd) && (!validIso(S.vDo) || v.datum<=S.vDo);
+  });
+}
+function vyjRow(v){
+  var asking = S.vDelAsk===v.id;
+  var act = !canMark() ? null : (asking
+    ? h('div',{class:'ra'}, h('span',{text:'Smazat?'}),
+        h('button',{type:'button',class:'btn small danger',disabled:S.busy?true:null,text:'Ano',onclick:function(){ S.vDelAsk = null; write(function(){ return api.delVyj(v.id); }); }}),
+        h('button',{type:'button',class:'btn small ghost',text:'Ne',onclick:function(){ S.vDelAsk = null; render(); }}))
+    : h('div',{class:'ra'},
+        h('button',{type:'button',class:'btn small',text:'Upravit',onclick:function(){ startVyjEdit(v.id); }}),
+        h('button',{type:'button',class:'btn small ghost',text:'Smazat',onclick:function(){ S.vDelAsk = v.id; render(); }})));
+  return h('tr',null,
+    h('td',{text:validIso(v.datum)?long(v.datum):'—'}),
+    h('td',{text:v.ridic||''}),
+    h('td',null, h('span',{class:'chip '+v.druh,text:DRUH[v.druh]||v.druh})),
+    h('td',{class:'pz',text:v.poznamka||''}),
+    canMark() ? h('td',{class:'noprint'}, act) : null);
+}
+function vyjGroup(akceId, list){
+  var e = akceById(akceId), sv = list.filter(function(v){ return v.druh==='svoz'; }).length, nv = list.length - sv;
+  var rows = list.slice().sort(function(a,b){ return String(a.datum).localeCompare(String(b.datum)) || String(a.vytvoreno).localeCompare(String(b.vytvoreno)); });
+  return h('section',{class:'vgroup'},
+    h('div',{class:'vhead'},
+      h('h3',{text:e ? (e.nazev||'Bez názvu') : 'Smazaná akce'}),
+      e ? h('span',{class:'meta',text:[e.lokalita, e.zakazka?'zakázka '+e.zakazka:'', validIso(e.zahajeni)?rangeText(e):''].filter(Boolean).join(' · ')}) : null,
+      h('span',{class:'meta',text:'Výjezdů: '+list.length+' (návoz '+nv+', svoz '+sv+')'})),
+    h('div',{class:'vscroll'}, h('table',{class:'vtab'},
+      h('thead',null, h('tr',null, ['Datum','Řidič','Druh','Poznámka'].map(function(t){ return h('th',{scope:'col',text:t}); }),
+        canMark() ? h('th',{class:'noprint',scope:'col',text:''}) : null)),
+      h('tbody',null, rows.map(vyjRow)))));
+}
+function renderVyjezdy(){
+  var root = h('div');
+  root.append(h('div',{class:'toolbar noprint'}, h('h2',{text:'Výjezdy'}),
+    h('div',{class:'row-actions'},
+      h('button',{type:'button',class:'btn ghost',text:'Vytisknout souhrn',onclick:function(){ window.print(); }}),
+      (canMark() && S.canWrite) ? h('button',{type:'button',class:'btn primary',text:'+ Zapsat výjezd',onclick:function(){ startVyjNew(S.vAkce); }}) : null)));
+  if (S.vErr){ root.append(h('div',{class:'banner err',role:'alert'}, h('span',{text:S.vErr}))); return root; }
+  if (S.vEditing && S.vDraft) root.append(renderVyjForm());
+  if (!canMark()) root.append(h('p',{class:'hint noprint',style:'margin:0 0 12px',text:'Výjezdy zapisuje realizace. Tady je můžete prohlížet a tisknout.'}));
+  var list = vyjFiltered(), nv = list.filter(function(v){ return v.druh==='navoz'; }).length;
+  root.append(h('div',{class:'stats noprint'}, stat('Výjezdy', list.length, 'week'), stat('Návoz', nv, 'week'), stat('Svoz', list.length-nv, 'week')));
+  root.append(h('div',{class:'searchbar noprint'},
+    h('select',{id:'v-f-akce','aria-label':'Akce',style:'flex:1 1 260px;max-width:420px',onchange:function(ev){ S.vAkce = ev.target.value; render(); }},
+      akceOptions('Všechny akce').map(function(o){ return h('option',{value:o[0],selected:S.vAkce===o[0]?true:null,text:o[1]}); })),
+    h('label',{class:'fld',style:'flex:0 1 160px'}, h('span',{text:'Od data'}), h('input',{id:'v-f-od',type:'date',value:S.vOd,onchange:function(ev){ S.vOd = ev.target.value; render(); }})),
+    h('label',{class:'fld',style:'flex:0 1 160px'}, h('span',{text:'Do data'}), h('input',{id:'v-f-do',type:'date',value:S.vDo,onchange:function(ev){ S.vDo = ev.target.value; render(); }})),
+    (S.vAkce||S.vOd||S.vDo) ? h('button',{type:'button',class:'btn small ghost',text:'Zrušit filtr',onclick:function(){ S.vAkce = ''; S.vOd = ''; S.vDo = ''; render(); }}) : null));
+  var ak = S.vAkce ? akceById(S.vAkce) : null;
+  root.append(h('div',{class:'printhead'},
+    h('h2',{text:'Souhrn výjezdů'}),
+    h('div',{text:(ak ? 'Akce: '+(ak.nazev||'') : 'Všechny akce')+((validIso(S.vOd)||validIso(S.vDo)) ? ' · období '+(validIso(S.vOd)?long(S.vOd):'…')+' – '+(validIso(S.vDo)?long(S.vDo):'…') : '')}),
+    h('div',{text:'Celkem výjezdů: '+list.length+' (návoz '+nv+', svoz '+(list.length-nv)+') · vytištěno '+long(today())})));
+  if (!list.length){
+    root.append(h('div',{class:'empty'}, h('b',{text:S.vyj.length ? 'V tomto výběru nejsou žádné výjezdy' : 'Zatím nejsou zapsané žádné výjezdy'}),
+      S.vyj.length ? 'Zkuste změnit akci nebo období.' : 'Realizace je zapisuje tlačítkem Zapsat výjezd, nebo přímo z karty úkolu.'));
+    return root;
+  }
+  var groups = new Map();
+  list.forEach(function(v){ if (!groups.has(v.akce_id)) groups.set(v.akce_id, []); groups.get(v.akce_id).push(v); });
+  var keys = Array.from(groups.keys()).sort(function(a,b){
+    var ea = akceById(a), eb = akceById(b);
+    return cmpStr(ea?ea.nazev:'~', eb?eb.nazev:'~');
+  });
+  keys.forEach(function(k){ root.append(vyjGroup(k, groups.get(k))); });
+  return root;
 }
 
 /* ---------- celek ---------- */
@@ -1141,8 +1311,8 @@ function render(){
   else if (S.tab==='projekce' && S.pView && S.loaded) body = renderProjView();
   else if (S.preview && S.loaded && S.tab!=='projekce') body = renderPreview();
   else if (!S.loaded) body = h('div',{class:'empty'}, h('b',{text:'Načítám akce…'}), S.slow ? 'Spojení se sdílenými daty trvá déle než obvykle.' : '');
-  else body = S.tab==='harmonogram' ? renderGantt() : (S.tab==='akce' ? renderAkce() : (S.tab==='projekce' ? renderProjekce() : renderTasks()));
-  var names = {ukoly:'Úkoly',harmonogram:'Harmonogram',akce:'Akce',projekce:'Projekce'};
+  else body = S.tab==='harmonogram' ? renderGantt() : (S.tab==='akce' ? renderAkce() : (S.tab==='projekce' ? renderProjekce() : (S.tab==='vyjezdy' ? renderVyjezdy() : renderTasks())));
+  var names = {ukoly:'Úkoly',harmonogram:'Harmonogram',akce:'Akce',projekce:'Projekce',vyjezdy:'Výjezdy'};
   app.replaceChildren.apply(app, [
     h('header',{class:'top'},
       h('div',null, h('h1',{text:'Plán osazení'}), h('div',{class:'sub',text:'Přechodné dopravní značení'})),
@@ -1196,6 +1366,10 @@ var api = {
   addProj: function(d){ return req('POST','/projekce',d); },
   updProj: function(id,d){ return req('PATCH','/projekce?id=eq.'+encodeURIComponent(id),d); },
   delProj: function(id){ return req('DELETE','/projekce?id=eq.'+encodeURIComponent(id)); },
+  listVyj: function(){ return req('GET','/vyjezdy?select=*&order=datum.asc,vytvoreno.asc'); },
+  addVyj: function(d){ return req('POST','/vyjezdy',d); },
+  updVyj: function(id,d){ return req('PATCH','/vyjezdy?id=eq.'+encodeURIComponent(id),d); },
+  delVyj: function(id){ return req('DELETE','/vyjezdy?id=eq.'+encodeURIComponent(id)); },
   handOver: function(id){ return req('POST','/rpc/dat_na_realizaci',{p_id:id}); }
 };
 function fileUrl(id){ return BASE+'/storage/v1/object/public/dio/'+id+'.pdf'; }
@@ -1262,13 +1436,16 @@ async function refresh(force){
       try { prows = await api.listProj(); }
       catch(e){ perr = (e && e.status===404) ? 'Server nezná Projekci (chyba 404). Spusťte v Supabase znovu celý soubor schema.sql a počkejte minutu.' : 'Projekci se nepodařilo načíst. Zkontrolujte připojení.'; prows = S.proj; }
     }
-    var raw = JSON.stringify([rows,prows,perr]), first = !S.loaded;
+    var vrows = [], verr = '';
+    try { vrows = await api.listVyj(); }
+    catch(e){ verr = (e && e.status===404) ? 'Server nezná Výjezdy (chyba 404). Spusťte v Supabase znovu celý soubor schema.sql a počkejte minutu.' : 'Výjezdy se nepodařilo načíst. Zkontrolujte připojení.'; vrows = S.vyj; }
+    var raw = JSON.stringify([rows,prows,perr,vrows,verr]), first = !S.loaded;
     var now = new Date();
     S.live = true; S.lastSync = pad(now.getHours())+':'+pad(now.getMinutes()); S.loadErr = '';
     if (raw!==lastRaw || first || force){
-      lastRaw = raw; S.events = rows; S.proj = prows; S.pErr = perr; S.loaded = true;
+      lastRaw = raw; S.events = rows; S.proj = prows; S.pErr = perr; S.vyj = vrows; S.vErr = verr; S.loaded = true;
       checkConflict();
-      if (!(S.tab==='akce' && S.editing) && !(S.tab==='projekce' && S.pEditing)) render(); else { updSync(); updConflict(); }
+      if (!(S.tab==='akce' && S.editing) && !(S.tab==='projekce' && S.pEditing) && !(S.tab==='vyjezdy' && S.vEditing)) render(); else { updSync(); updConflict(); }
     } else updSync();
   } catch(err){
     S.live = false;
@@ -1276,7 +1453,7 @@ async function refresh(force){
   } finally { fetching = false; }
 }
 function start(){
-  lastRaw = ''; S.loaded = false; S.proj = []; S.pErr = ''; S.pEditing = null; S.pDraft = null; S.pView = null; render(); refresh(true);
+  lastRaw = ''; S.loaded = false; S.proj = []; S.pErr = ''; S.vyj = []; S.vErr = ''; S.vEditing = null; S.vDraft = null; S.pEditing = null; S.pDraft = null; S.pView = null; render(); refresh(true);
   if (!timer){
     timer = setInterval(function(){ if (!document.hidden) refresh(); }, 8000);
     document.addEventListener('visibilitychange', function(){ if (!document.hidden) refresh(); });

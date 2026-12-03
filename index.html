@@ -350,9 +350,12 @@ function dioList(e){
 }
 var nameOf = function(id){ return id ? String(id) : ''; };
 // Upravit nebo smazat akci smí jen ten, kdo ji vytvořil (u starých akcí bez autora kdokoli).
-function isMine(e){ return !e.vytvoril || norm(e.vytvoril)===norm(S.name); }
+function isMine(e){ return isAdmin() || !e.vytvoril || norm(e.vytvoril)===norm(S.name); }
+function isAdmin(){ return S.role==='admin'; }
+// Projekci vidí projektanti a administrátoři (ne osoby z realizace)
+function seeProj(){ return S.role==='projektant' || S.role==='admin'; }
 // Osazení a sejmutí smí označit jen určená osoba (v online verzi role realizace).
-function canMark(){ return S.role==='realizace'; }
+function canMark(){ return S.role==='realizace' || S.role==='admin'; }
 
 function goTab(t){
   S.tab = t; S.confirmDel = null; S.error = ''; S.preview = null; S.pView = null; S.pConfirm = null; S.pNotice = null;
@@ -875,7 +878,7 @@ function jkey(x){
   var from = 'ÁČĎÉĚÍŇÓŘŠŤÚŮÝŽabcdefghijklmnopqrstuvwxyz', to = 'áčďéěíňóřšťúůýžABCDEFGHIJKLMNOPQRSTUVWXYZ';
   return String(x==null?'':x).replace(/^ +| +$/g,'').replace(/[\s\S]/g, function(c){ var i = from.indexOf(c); return i<0 ? c : to.charAt(i); });
 }
-function isMineP(p){ return jkey(p.projektant)===jkey(S.name); }
+function isMineP(p){ return isAdmin() || jkey(p.projektant)===jkey(S.name); }
 // na realizaci je záznam, pokud existuje akce, kterou z něj vytvořilo tlačítko; starší záznamy z tabulky (bez akce) berou datum „Na realizaci“
 function onReal(p){ return p.akce_id ? S.events.some(function(e){ return e.id===p.akce_id; }) : !!p.na_realizaci; }
 function findProj(id){ return S.proj.filter(function(x){ return x.id===id; })[0] || S.arch.filter(function(x){ return x.id===id; })[0]; }
@@ -1342,7 +1345,7 @@ function render(){
   var ae = document.activeElement;
   var keep = (ae && ae.id && app.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) ? {id:ae.id, a:ae.selectionStart, b:ae.selectionEnd} : null;
   var body;
-  if (S.tab==='projekce' && S.role!=='projektant') S.tab = 'ukoly';
+  if (S.tab==='projekce' && !seeProj()) S.tab = 'ukoly';
   if (S.tab==='akce' && S.editing && S.draft) body = renderAkce();
   else if (S.tab==='projekce' && S.pEditing && S.pDraft) body = renderProjForm();
   else if (S.tab==='projekce' && S.pView && S.loaded) body = renderProjView();
@@ -1354,8 +1357,8 @@ function render(){
     h('header',{class:'top'},
       h('div',null, h('h1',{text:'Plán osazení'}), h('div',{class:'sub',text:'Přechodné dopravní značení'})),
       h('div',{class:'today'}, 'Dnes '+long(today()), syncEl(),
-        h('button',{type:'button',class:'linkbtn',text:'Jméno: '+(S.name||'—')+(S.role==='realizace'?' · realizace':'')+' (změnit)',onclick:function(){ S.ready = false; S.gateErr = ''; render(); }}))),
-    h('nav',{class:'tabs','aria-label':'Sekce'}, TABS.filter(function(t){ return t!=='projekce' || S.role==='projektant'; }).map(function(t){
+        h('button',{type:'button',class:'linkbtn',text:'Jméno: '+(S.name||'—')+(S.role==='realizace'?' · realizace':(S.role==='admin'?' · administrátor':''))+' (změnit)',onclick:function(){ S.ready = false; S.gateErr = ''; render(); }}))),
+    h('nav',{class:'tabs','aria-label':'Sekce'}, TABS.filter(function(t){ return t!=='projekce' || seeProj(); }).map(function(t){
       return h('a',{href:'#'+t,'aria-current':S.tab===t?'page':null,text:names[t],onclick:function(ev){ ev.preventDefault(); goTab(t); }});
     })),
     S.loadErr ? h('div',{class:'banner err',role:'alert'}, h('span',{text:S.loadErr})) : null,
@@ -1464,7 +1467,7 @@ async function enter(name, pin){
     render(); return;
   }
   S.checking = false;
-  if (role!=='realizace' && role!=='projektant'){ S.gateErr = 'Jméno nebo PIN nesouhlasí. U jmen z realizace záleží na diakritice.'; render(); return; }
+  if (role!=='realizace' && role!=='projektant' && role!=='admin'){ S.gateErr = 'Jméno nebo PIN nesouhlasí. U jmen z realizace záleží na diakritice.'; render(); return; }
   S.role = role;
   try { localStorage.setItem('plan-osazeni', JSON.stringify({name:name,pin:pin})); } catch(e){}
   S.ready = true; S.assets = makeAssets(); start();
@@ -1477,7 +1480,7 @@ async function refresh(force){
   fetching = true;
   try {
     var rows = await api.list(), prows = [], perr = '';
-    if (S.role==='projektant'){
+    if (seeProj()){
       try {
         var sig = (force || !S.loaded || !S.pSig) ? '' : await projSig();
         if (!sig || sig!==S.pSig){ var sig0 = sig || await projSig(); prows = await api.listProj(); S.pSig = sig0; }
